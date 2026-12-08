@@ -27,12 +27,36 @@
   ul{list-style:none;margin:0 0 16px;padding:0;max-height:22rem;overflow:auto}
   li{padding:10px 2px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
   li small{display:block;color:var(--dim)}
+  #stats{display:flex;gap:8px;margin-bottom:16px;text-align:center}
+  #stats div{flex:1;background:var(--bg);border-radius:12px;padding:12px 6px;color:var(--dim);font-size:.8rem;line-height:1.3}
+  #stats b{display:block;color:var(--accent);font-size:1.6rem}
+  #undo{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+  .record{width:150px;aspect-ratio:1;margin:0 auto 22px;border-radius:50%;position:relative;
+    background:radial-gradient(circle,var(--bg) 0 4px,#ffb4a2 5px 25px,transparent 26px),repeating-radial-gradient(circle,#08070c 0 3px,#262233 4px 5px);
+    box-shadow:0 18px 50px #7c4dff55;animation:spin 7s linear infinite}
+  .record::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(transparent,#fff2 40deg,transparent 80deg 180deg,#fff2 220deg,transparent 260deg)}
+  @keyframes spin{to{transform:rotate(1turn)}}
+  @media (prefers-reduced-motion:reduce){.record{animation:none}}
+  .eq{display:flex;gap:4px;align-items:flex-end;justify-content:center;height:34px;margin:28px 0;opacity:.6}
+  .eq i{width:5px;border-radius:9px;background:linear-gradient(var(--accent),#ffb4a2)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:24px}
+  .chips span{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:5px 12px;font-size:.8rem}
+  h2{font-size:1.15rem;margin:34px 0 12px}
+  .steps{display:grid;gap:10px;margin:0;padding:0;counter-reset:s}
+  .steps li{counter-increment:s;display:grid;grid-template-columns:36px 1fr;column-gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+  .steps li::before{content:counter(s);grid-row:span 2;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#1a1030;font-weight:800}
+  details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:8px}
+  summary{cursor:pointer;font-weight:600}
+  details p{margin:10px 0 0;color:var(--dim)}
+  footer{text-align:center;color:var(--dim);font-size:.85rem;margin-top:28px}
   #status{text-align:center;color:var(--accent);font-weight:600;overflow-wrap:anywhere}
 </style>
 <main>
 <header>
+<div class="record" aria-hidden="true"></div>
 <h1>dust off</h1>
 <p>moves songs you barely play anymore into their own playlist.</p>
+<div class="chips"><span>✨ you see the list first</span><span>↩️ undo your last move</span><span>🔒 history stays in your browser</span></div>
 </header>
 
 <section id="s-login">
@@ -42,7 +66,19 @@
   <button id="login">log in with spotify</button>
 </section>
 
+<section id="s-mix" hidden>
+  <h2 style="margin-top:0">🔀 fair shuffle</h2>
+  <p>a mix of your liked songs with the artists spread out. no zip needed.</p>
+  <label for="size">how many songs</label>
+  <select id="size"><option value="50">50</option><option value="100" selected>100</option><option value="250">250</option><option value="500">500</option></select>
+  <label for="lean">lean toward what you've played in</label>
+  <select id="lean"><option value="short_term">the last month or so</option><option value="medium_term" selected>the last 6 months or so</option><option value="long_term">the last year or so</option><option value="">no leaning, pure shuffle</option></select>
+  <button id="mix">make my mix</button>
+  <p id="mixstatus" role="status" style="margin:12px 0 0;color:var(--accent)"></p>
+</section>
+
 <section id="s-app" hidden>
+  <h2 style="margin-top:0">🧹 clear out old songs</h2>
   <label for="zip">1. your extended streaming history zip</label>
   <input type="file" id="zip" accept=".zip" multiple>
   <label for="playlist">2. what to clean</label>
@@ -51,21 +87,41 @@
   <select id="min"><option value="1">1 play in 5 years</option><option value="3" selected>3 plays in 5 years</option><option value="5">5 plays in 5 years</option><option value="10">10 plays in 5 years</option></select>
   <label for="part">a play counts if you heard</label>
   <select id="part"><option value="0">at least 30 seconds</option><option value="0.5" selected>at least half the song</option><option value="0.9">nearly all of it (90%)</option></select>
+  <label for="age">only songs added</label>
+  <select id="age"><option value="0">any time</option><option value="1">over 1 year ago</option><option value="2">over 2 years ago</option><option value="3">over 3 years ago</option><option value="5" selected>over 5 years ago</option></select>
   <button id="scan" disabled>find old songs</button>
 </section>
 
 <section id="s-result" hidden>
+  <div id="stats"></div>
+  <input id="search" type="search" placeholder="search song or artist" aria-label="search">
+  <select id="sort" aria-label="sort"><option value="plays">fewest plays first</option><option value="added">oldest added first</option><option value="name">song A to Z</option><option value="artist">artist A to Z</option></select>
   <ul id="list"></ul>
   <p><a id="backup" download="moved_songs.csv">save a backup list</a></p>
   <button id="move"></button>
 </section>
+<button id="undo" hidden>undo last move</button>
 <p id="status" role="status"></p>
+<div class="eq" aria-hidden="true"><i style="height:30%"></i><i style="height:55%"></i><i style="height:80%"></i><i style="height:45%"></i><i style="height:100%"></i><i style="height:65%"></i><i style="height:35%"></i><i style="height:75%"></i><i style="height:90%"></i><i style="height:50%"></i><i style="height:25%"></i><i style="height:60%"></i><i style="height:95%"></i><i style="height:70%"></i><i style="height:40%"></i><i style="height:85%"></i><i style="height:55%"></i><i style="height:30%"></i></div>
+
+<h2>how it works</h2>
+<ol class="steps">
+  <li><b>bring your history</b><span>add the extended streaming history zip spotify sent you.</span></li>
+  <li><b>set your rules</b><span>decide what counts as a play and how dusty is too dusty.</span></li>
+  <li><b>clear it out</b><span>check the list, then move it all to an "(old stuff)" playlist.</span></li>
+</ol>
+
+<h2>questions</h2>
+<details><summary>where do i get my history?</summary><p>spotify website, account, account privacy, request extended streaming history. it can take up to 30 days.</p></details>
+<details><summary>are my songs deleted?</summary><p>they get copied to a new private playlist before they're removed from the original. from liked songs, that means they're unliked.</p></details>
+<details><summary>why is a recent favorite listed?</summary><p>your zip only knows what you played up to the day spotify made it. request a fresh one for newer plays.</p></details>
+<footer>made with vibes · not affiliated with spotify</footer>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
-const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-library-modify";
+const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-library-modify user-top-read";
 const CUTOFF = Date.now() - (5 * 365 + 1) * 864e5;
 const say = t => $("status").textContent = t;
 let token, history, found;
@@ -156,38 +212,136 @@ $("zip").onchange = async () => {
   } catch (e) { say(e.message); }
 };
 
-$("playlist").onchange = $("min").onchange = $("part").onchange = () => $("s-result").hidden = true;
+$("playlist").onchange = $("min").onchange = $("part").onchange = $("age").onchange = () => $("s-result").hidden = true;
 
 $("scan").onclick = async () => {
   try {
     say("looking..."); $("s-result").hidden = true;
     const id = $("playlist").value, title = $("playlist").selectedOptions[0].textContent;
-    const songs = new Map();
+    const songs = new Map(), years = Number($("age").value);
+    const addedBefore = Date.now() - years * 365.25 * 864e5;
+    let total = 0;
     for (const row of await all(id === "liked" ? "/me/tracks?limit=50" : `/playlists/${id}/items?limit=50`)) {
       const s = row.item || row.track;
-      if (!s || s.type !== "track" || row.is_local || s.is_local || !row.added_at || Date.parse(row.added_at) > CUTOFF) continue;
+      if (!s || s.type !== "track" || row.is_local || s.is_local || !row.added_at) continue;
+      total++;
+      if (years && Date.parse(row.added_at) > addedBefore) continue;
       const artist = s.artists?.[0]?.name || "";
       // same song by ID or by title + artist, each play counted once
       const mine = new Set([...history.get(s.uri) || [], ...history.get(nameKey(s.name, artist)) || []]);
       const part = Number($("part").value);
       const need = part ? s.duration_ms * part : Math.min(30000, s.duration_ms);
       const n = [...mine].filter(p => p.ms >= need).length;
-      if (n < Number($("min").value)) songs.set(s.uri, [s.name, artist, `${n} ${n === 1 ? "play" : "plays"}`]);
+      if (n < Number($("min").value)) songs.set(s.uri, { name: s.name, artist, plays: n, added: row.added_at.slice(0, 10) });
     }
     if (!songs.size) return say("nothing falls under that rule. nice.");
     found = { id, title, songs };
-    $("list").replaceChildren(...[...songs.values()].map(([n, a, d]) => {
-      const li = document.createElement("li");
-      li.append(n, Object.assign(document.createElement("small"), { textContent: `${a} · ${d}` }));
-      return li;
+    const zero = [...songs.values()].filter(s => !s.plays).length;
+    $("stats").replaceChildren(...[[songs.size, "gathering dust"], [zero, "with zero counted plays"],
+      [Math.round(songs.size / total * 100) + "%", `of ${total} songs checked`]].map(([big, small]) => {
+      const box = document.createElement("div");
+      box.append(Object.assign(document.createElement("b"), { textContent: big }), small);
+      return box;
     }));
+    $("search").value = ""; show();
     const cell = x => `"${String(x).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-    const csv = [["song", "artist", "plays in 5 years", "link"], ...[...songs].map(([u, i]) => [...i, u])]
+    const csv = [["song", "artist", "plays in 5 years", "added", "link"], ...[...songs].map(([u, s]) => [s.name, s.artist, s.plays, s.added, u])]
       .map(r => r.map(cell).join(",")).join("\n");
     $("backup").href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    $("move").textContent = `move ${songs.size} songs`; $("move").disabled = false;
+    $("move").textContent = `move all ${songs.size} songs`; $("move").disabled = false;
     $("s-result").hidden = false; say("nothing has changed yet.");
   } catch (e) { say(e.message); }
+};
+
+function show() {
+  const q = $("search").value.toLowerCase().trim(), by = $("sort").value;
+  const rows = [...found.songs.values()].filter(s => `${s.name} ${s.artist}`.toLowerCase().includes(q));
+  rows.sort((x, y) => by === "plays" ? x.plays - y.plays || x.added.localeCompare(y.added) : String(x[by]).localeCompare(String(y[by])));
+  $("list").replaceChildren(...rows.map(s => {
+    const li = document.createElement("li");
+    li.append(s.name, Object.assign(document.createElement("small"),
+      { textContent: `${s.artist} · ${s.plays} ${s.plays === 1 ? "play" : "plays"} · added ${s.added}` }));
+    return li;
+  }));
+}
+$("search").oninput = $("sort").onchange = show;
+
+// the last move is remembered in this browser so it can be undone
+let last = null;
+try { last = JSON.parse(localStorage.getItem("lastMove")); } catch {}
+function remember(move) {
+  last = move; $("undo").hidden = !move || !token;
+  try { localStorage.setItem("lastMove", JSON.stringify(move)); } catch {}
+}
+const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
+const library = (method, uris) => api(method, "/me/library?" + new URLSearchParams({ uris: uris.join(",") }));
+const drop = (playlist, uris) => api("DELETE", `/playlists/${playlist}/items`, { items: uris.map(uri => ({ uri })) });
+
+$("undo").onclick = async () => {
+  const { id, title, made, uris } = last;
+  if (!confirm(`put ${uris.length} songs back in "${title}"?`)) return;
+  $("undo").disabled = true; $("s-result").hidden = true;
+  try {
+    say("putting them back...");
+    if (id === "liked") for (const c of chunks(uris, 40)) await library("PUT", c);
+    else for (const c of chunks(uris, 100)) {
+      await drop(id, c); // clear first so a half-finished move can't make doubles
+      await api("POST", `/playlists/${id}/items`, { uris: c });
+    }
+    for (const c of chunks(uris, 100)) await drop(made, c);
+    remember(null); say(`undone. they're back in "${title}".`);
+  } catch (e) { say(e.message + " (you can try undo again)"); }
+  $("undo").disabled = false;
+};
+
+const artistOf = s => s.artists?.[0]?.name || s.uri;
+
+// pick songs (favorites get better odds), then keep each artist spread out
+function fairShuffle(songs, size, weight) {
+  const ranked = songs.map(s => [Math.random() ** (1 / weight(s)), s]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+  const cap = Math.max(2, Math.ceil(size * 0.05)), count = {}, picked = [], extra = [];
+  for (const s of ranked) {
+    const a = artistOf(s);
+    count[a] = (count[a] || 0) + 1;
+    (count[a] <= cap ? picked : extra).push(s);
+  }
+  const chosen = picked.concat(extra).slice(0, size); // extras only if there isn't enough variety
+  const groups = {};
+  for (const s of chosen) (groups[artistOf(s)] ||= []).push(s);
+  const queue = Object.values(groups).flatMap(g => g.map((s, i) => [(i + Math.random()) / g.length, s]))
+    .sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const out = [];
+  while (queue.length) {
+    const recent = out.slice(-3).map(artistOf);
+    const i = queue.findIndex(s => !recent.includes(artistOf(s)));
+    out.push(...queue.splice(Math.max(i, 0), 1));
+  }
+  return out;
+}
+
+$("mix").onclick = async () => {
+  const tell = text => $("mixstatus").textContent = text;
+  $("mix").disabled = true;
+  try {
+    tell("reading your liked songs...");
+    const liked = (await all("/me/tracks?limit=50")).map(r => r.track).filter(s => s && !s.is_local);
+    if (!liked.length) return tell("no liked songs found.");
+    const range = $("lean").value;
+    let songs = new Set(), artists = new Set();
+    if (range) {
+      songs = new Set((await all(`/me/top/tracks?limit=50&time_range=${range}`)).map(s => s.uri));
+      artists = new Set((await all(`/me/top/artists?limit=50&time_range=${range}`)).map(a => a.name));
+    }
+    const uris = fairShuffle(liked, Number($("size").value), s => songs.has(s.uri) ? 8 : artists.has(artistOf(s)) ? 4 : 1).map(s => s.uri);
+    const me = (await api("GET", "/me")).id;
+    let mix = (await all("/me/playlists?limit=50")).find(p => p && p.owner.id === me && p.name === "fair shuffle");
+    const existed = Boolean(mix);
+    mix ||= await api("POST", "/me/playlists", { name: "fair shuffle", public: false });
+    await api("PUT", `/playlists/${mix.id}/items`, { uris: uris.slice(0, 100) }); // replaces what was there
+    for (let i = 100; i < uris.length; i += 100) await api("POST", `/playlists/${mix.id}/items`, { uris: uris.slice(i, i + 100) });
+    tell(`${existed ? "refreshed" : "made"} "fair shuffle" with ${uris.length} songs. play it with shuffle off.`);
+  } catch (e) { tell(e.message); }
+  finally { $("mix").disabled = false; }
 };
 
 $("move").onclick = async () => {
@@ -198,12 +352,10 @@ $("move").onclick = async () => {
     say("moving...");
     const made = await api("POST", "/me/playlists", { name: `${title} (old stuff)`, public: false });
     // copy everything first, remove only once the whole copy worked
-    for (let i = 0; i < uris.length; i += 100)
-      await api("POST", `/playlists/${made.id}/items`, { uris: uris.slice(i, i + 100) });
-    if (id === "liked") for (let i = 0; i < uris.length; i += 40) // spotify's max here is 40
-      await api("DELETE", "/me/library?" + new URLSearchParams({ uris: uris.slice(i, i + 40).join(",") }));
-    else for (let i = 0; i < uris.length; i += 100)
-      await api("DELETE", `/playlists/${id}/items`, { items: uris.slice(i, i + 100).map(uri => ({ uri })) });
+    for (const c of chunks(uris, 100)) await api("POST", `/playlists/${made.id}/items`, { uris: c });
+    remember({ id, title, made: made.id, uris });
+    if (id === "liked") for (const c of chunks(uris, 40)) await library("DELETE", c); // spotify's max here is 40
+    else for (const c of chunks(uris, 100)) await drop(id, c);
     say(`done. ${uris.length} songs are now in "${title} (old stuff)".`);
   } catch (e) { say(e.message + " (check both playlists before trying again)"); }
 };
@@ -223,7 +375,7 @@ $("move").onclick = async () => {
     const me = (await api("GET", "/me")).id;
     const mine = (await all("/me/playlists?limit=50")).filter(p => p && p.owner.id === me);
     $("playlist").replaceChildren(new Option("Liked Songs", "liked"), ...mine.map(p => new Option(p.name, p.id)));
-    $("s-login").hidden = true; $("s-app").hidden = false;
+    $("s-login").hidden = true; $("s-app").hidden = false; $("s-mix").hidden = false; $("undo").hidden = !last;
   } catch (e) { say(e.message); }
 })();
 </script>
