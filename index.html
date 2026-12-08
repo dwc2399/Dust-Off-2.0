@@ -18,6 +18,7 @@
   a{color:var(--accent)}
   code{display:block;margin-top:8px;padding:10px 12px;background:var(--bg);border-radius:10px;font-size:.85rem;overflow-wrap:anywhere;user-select:all}
   input,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px}
+  textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px;resize:vertical}
   input[type=file]{border-style:dashed;padding:16px;color:var(--dim)}
   input::file-selector-button{font:inherit;color:var(--text);background:var(--line);border:0;border-radius:8px;padding:6px 12px;margin-right:10px;cursor:pointer}
   button{width:100%;font:inherit;font-weight:700;padding:13px;border:0;border-radius:99px;background:var(--accent);color:#1a1030;cursor:pointer;transition:filter .15s,transform .15s}
@@ -60,19 +61,19 @@
 </header>
 
 <section id="s-login">
-  <p>in your <a href="https://developer.spotify.com/dashboard" target="_blank">spotify developer app</a>, add this exact redirect URI:<code id="redirect"></code></p>
-  <label for="cid">client ID</label>
-  <input id="cid" placeholder="paste it here" autocomplete="off">
+  <p>log in to get started. friends need to be added to the guest list first.</p>
   <button id="login">log in with spotify</button>
 </section>
 
 <section id="s-mix" hidden>
   <h2 style="margin-top:0">🔀 fair shuffle</h2>
-  <p>a mix of your liked songs with the artists spread out. no zip needed.</p>
-  <label for="size">how many songs</label>
-  <select id="size"><option value="50">50</option><option value="100" selected>100</option><option value="250">250</option><option value="500">500</option></select>
-  <label for="lean">lean toward what you've played in</label>
-  <select id="lean"><option value="short_term">the last month or so</option><option value="medium_term" selected>the last 6 months or so</option><option value="long_term">the last year or so</option><option value="">no leaning, pure shuffle</option></select>
+  <p>only songs spotify ranks in your recent listening, with the artists spread out. no zip needed.</p>
+  <label for="size">how many songs (up to)</label>
+  <select id="size"><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="200">200</option></select>
+  <label for="lean">from what you've played in</label>
+  <select id="lean"><option value="short_term" selected>the last month or so</option><option value="medium_term">the last 6 months or so</option></select>
+  <label for="skip">leave out these artists (one per line)</label>
+  <textarea id="skip" rows="3" placeholder="Bastille"></textarea>
   <button id="mix">make my mix</button>
   <p id="mixstatus" role="status" style="margin:12px 0 0;color:var(--accent)"></p>
 </section>
@@ -121,22 +122,19 @@
 <script>
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
+const CID = "5a9014ea6ca046b194ab81cceb76bea9"; // public ID, not the secret
 const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-library-modify user-top-read";
 const CUTOFF = Date.now() - (5 * 365 + 1) * 864e5;
 const say = t => $("status").textContent = t;
 let token, history, found;
 
-$("redirect").textContent = REDIRECT;
-try { $("cid").value = localStorage.getItem("cid") || ""; } catch {}
 
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 const random = () => b64(crypto.getRandomValues(new Uint8Array(48)));
 
 $("login").onclick = async () => {
-  const cid = $("cid").value.trim();
-  if (!cid) return say("paste your client ID first.");
+  const cid = CID;
   const verifier = random(), state = random();
-  try { localStorage.setItem("cid", cid); } catch {}
   sessionStorage.setItem("auth", JSON.stringify({ cid, verifier, state }));
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   location.href = "https://accounts.spotify.com/authorize?" + new URLSearchParams({
@@ -154,6 +152,7 @@ async function api(method, path, body) {
       continue;
     }
     const text = await res.text();
+    if (res.status === 403 && path === "/me") throw new Error("spotify blocked this account. ask the site owner to add your spotify email to the guest list.");
     if (!res.ok) throw new Error(`spotify said no (${res.status}): ${text}`);
     return text ? JSON.parse(text) : {};
   }
@@ -319,20 +318,26 @@ function fairShuffle(songs, size, weight) {
   return out;
 }
 
+try { $("skip").value = localStorage.getItem("skip") || ""; } catch {}
+$("skip").oninput = () => { try { localStorage.setItem("skip", $("skip").value); } catch {} };
+
 $("mix").onclick = async () => {
   const tell = text => $("mixstatus").textContent = text;
   $("mix").disabled = true;
   try {
-    tell("reading your liked songs...");
-    const liked = (await all("/me/tracks?limit=50")).map(r => r.track).filter(s => s && !s.is_local);
-    if (!liked.length) return tell("no liked songs found.");
-    const range = $("lean").value;
-    let songs = new Set(), artists = new Set();
-    if (range) {
-      songs = new Set((await all(`/me/top/tracks?limit=50&time_range=${range}`)).map(s => s.uri));
-      artists = new Set((await all(`/me/top/artists?limit=50&time_range=${range}`)).map(a => a.name));
+    tell("reading your recent listening...");
+    const range = $("lean").value, size = Number($("size").value);
+    const skip = new Set($("skip").value.split("\n").map(a => a.trim().toLowerCase()).filter(Boolean));
+    const picked = new Map();
+    let path = `/me/top/tracks?limit=50&time_range=${range}`;
+    while (path && picked.size < size) { // highest ranked first, stop once there's enough
+      const page = await api("GET", path);
+      for (const s of page.items)
+        if (picked.size < size && !s.is_local && !s.artists.some(a => skip.has(a.name.toLowerCase()))) picked.set(s.uri, s);
+      path = page.next;
     }
-    const uris = fairShuffle(liked, Number($("size").value), s => songs.has(s.uri) ? 8 : artists.has(artistOf(s)) ? 4 : 1).map(s => s.uri);
+    if (!picked.size) return tell("nothing to mix. try a longer stretch or leave out fewer artists.");
+    const uris = fairShuffle([...picked.values()], picked.size, () => 1).map(s => s.uri);
     const me = (await api("GET", "/me")).id;
     let mix = (await all("/me/playlists?limit=50")).find(p => p && p.owner.id === me && p.name === "fair shuffle");
     const existed = Boolean(mix);
