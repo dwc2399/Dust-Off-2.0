@@ -78,6 +78,17 @@
   <p id="mixstatus" role="status" style="margin:12px 0 0;color:var(--accent)"></p>
 </section>
 
+<section id="s-nuke" hidden>
+  <h2 style="margin-top:0">💸 billionaire chart blocker remover</h2>
+  <p>unlikes every liked song by an artist you name. on purpose, out loud, no undo.</p>
+  <label for="target">artist to remove</label>
+  <input id="target" placeholder="Taylor Swift">
+  <button id="findnuke">find their songs</button>
+  <div id="nukefound"></div>
+  <button id="nuke" style="margin-top:10px">unlike these</button>
+  <p id="nukestatus" role="status" style="margin:12px 0 0;color:var(--accent)"></p>
+</section>
+
 <section id="s-app" hidden>
   <h2 style="margin-top:0">🧹 clear out old songs</h2>
   <label for="zip">1. your extended streaming history zip</label>
@@ -123,7 +134,7 @@
 const $ = id => document.getElementById(id);
 const REDIRECT = location.origin + location.pathname;
 const CID = "5a9014ea6ca046b194ab81cceb76bea9"; // public ID, not the secret
-const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-library-modify user-top-read";
+const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-library-modify user-top-read user-library-read user-library-modify";
 const CUTOFF = Date.now() - (5 * 365 + 1) * 864e5;
 const say = t => $("status").textContent = t;
 let token, history, found;
@@ -321,6 +332,40 @@ function fairShuffle(songs, size, weight) {
 try { $("skip").value = localStorage.getItem("skip") || ""; } catch {}
 $("skip").oninput = () => { try { localStorage.setItem("skip", $("skip").value); } catch {} };
 
+let nukeTarget = null;
+$("findnuke").onclick = async () => {
+  const tell = t => $("nukestatus").textContent = t;
+  const name = $("target").value.trim();
+  if (!name) return tell("type an artist's name first.");
+  $("findnuke").disabled = true; $("nukefound").textContent = ""; tell("checking your liked songs...");
+  try {
+    const liked = (await all("/me/tracks?limit=50")).filter(r => r.track && !r.track.is_local);
+    const hits = liked.filter(r => r.track.artists.some(a => a.name.toLowerCase() === name.toLowerCase()));
+    if (!hits.length) { tell(`no liked songs by ${name}. they live to stream another day.`); nukeTarget = null; }
+    else {
+      nukeTarget = { name, uris: hits.map(r => r.track.uri) };
+      $("nukefound").replaceChildren(...hits.slice(0, 12).map(r =>
+        Object.assign(document.createElement("div"), { textContent: r.track.name })));
+      if (hits.length > 12) $("nukefound").append(document.createTextNode(`...and ${hits.length - 12} more.`));
+      tell(`found ${hits.length} liked song${hits.length === 1 ? "" : "s"}. this only unlikes them, nothing else changes.`);
+    }
+  } catch (e) { tell(e.message); }
+  $("findnuke").disabled = false;
+};
+
+$("nuke").onclick = async () => {
+  const tell = t => $("nukestatus").textContent = t;
+  if (!nukeTarget) return tell("find their songs first.");
+  if (!confirm(`unlike all ${nukeTarget.uris.length} songs by ${nukeTarget.name}? this can't be undone from here.`)) return;
+  $("nuke").disabled = true;
+  try {
+    tell("unliking...");
+    for (const c of chunks(nukeTarget.uris, 40)) await library("DELETE", c);
+    tell(`done. ${nukeTarget.name} has been shown the door.`); nukeTarget = null; $("nukefound").textContent = "";
+  } catch (e) { tell(e.message); }
+  $("nuke").disabled = false;
+};
+
 $("mix").onclick = async () => {
   const tell = text => $("mixstatus").textContent = text;
   $("mix").disabled = true;
@@ -380,7 +425,7 @@ $("move").onclick = async () => {
     const me = (await api("GET", "/me")).id;
     const mine = (await all("/me/playlists?limit=50")).filter(p => p && p.owner.id === me);
     $("playlist").replaceChildren(new Option("Liked Songs", "liked"), ...mine.map(p => new Option(p.name, p.id)));
-    $("s-login").hidden = true; $("s-app").hidden = false; $("s-mix").hidden = false; $("undo").hidden = !last;
+    $("s-login").hidden = true; $("s-app").hidden = false; $("s-mix").hidden = false; $("s-nuke").hidden = false; $("undo").hidden = !last;
   } catch (e) { say(e.message); }
 })();
 </script>
