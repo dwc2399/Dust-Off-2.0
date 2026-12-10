@@ -78,6 +78,20 @@
   <p id="mixstatus" role="status" style="margin:12px 0 0;color:var(--accent)"></p>
 </section>
 
+<section id="s-hidden-gems" hidden>
+  <h2 style="margin-top:0">💎 hidden gems</h2>
+  <p>new artists, picked from the genres you're currently into, filtered down to the unheard-of. built from spotify search, since spotify won't hand apps its own "similar artists" tool anymore.</p>
+  <label for="gemsource">based on genres from</label>
+  <select id="gemsource"><option value="short_term" selected>the last month or so</option><option value="medium_term">the last 6 months or so</option></select>
+  <label for="gemsize">how many artists</label>
+  <select id="gemsize"><option value="10">10</option><option value="20" selected>20</option><option value="40">40</option></select>
+  <label for="gemcap">keep it to artists with</label>
+  <select id="gemcap"><option value="1000" selected>under 1,000 followers</option><option value="10000">under 10,000 followers</option><option value="50000">under 50,000 followers</option></select>
+  <button id="findgems">find hidden gems</button>
+  <ul id="gemlist"></ul>
+  <p id="gemstatus" role="status" style="margin:12px 0 0;color:var(--accent)"></p>
+</section>
+
 <section id="s-nuke" hidden>
   <h2 style="margin-top:0">💸 billionaire chart blocker remover</h2>
   <p>unlikes every liked song by an artist you name. on purpose, out loud, no undo.</p>
@@ -332,6 +346,68 @@ function fairShuffle(songs, size, weight) {
 try { $("skip").value = localStorage.getItem("skip") || ""; } catch {}
 $("skip").oninput = () => { try { localStorage.setItem("skip", $("skip").value); } catch {} };
 
+function escQuotes(s) { return s.replace(/"/g, ""); } // keeps a genre name from breaking the search query
+
+async function searchArtists(query) {
+  const page = await api("GET", "/search?" + new URLSearchParams({ q: query, type: "artist", limit: 50 }));
+  return page.artists.items;
+}
+
+let gemResults = null;
+$("findgems").onclick = async () => {
+  const tell = t => $("gemstatus").textContent = t;
+  $("findgems").disabled = true; $("gemlist").replaceChildren(); gemResults = null; tell("checking what you're into...");
+  try {
+    const range = $("gemsource").value, cap = Number($("gemcap").value), size = Number($("gemsize").value);
+    const mine = await api("GET", `/me/top/artists?limit=50&time_range=${range}`);
+    if (!mine.items.length) return tell("not enough recent listening to work from. try a longer stretch.");
+    const known = new Set(mine.items.map(a => a.id));
+    const genres = [...new Set(mine.items.flatMap(a => a.genres))];
+    if (!genres.length) return tell("spotify hasn't tagged genres for your top artists yet. try again later.");
+    tell(`searching ${genres.length} genres for unheard-of artists...`);
+    const pool = new Map();
+    for (const g of genres) {
+      for (const a of await searchArtists(`genre:"${escQuotes(g)}"`))
+        if (!known.has(a.id) && a.followers.total < cap) pool.set(a.id, a);
+    }
+    if (!pool.size) return tell("nothing that obscure turned up in your genres. try a higher follower cap.");
+    const picks = [...pool.values()].sort(() => Math.random() - 0.5).slice(0, size)
+      .sort((x, y) => x.followers.total - y.followers.total);
+    tell("grabbing a track from each...");
+    const tracks = [];
+    for (const a of picks) {
+      const top = await api("GET", `/artists/${a.id}/top-tracks?market=from_token`);
+      if (top.tracks[0]) tracks.push({ artist: a, track: top.tracks[0] });
+    }
+    if (!tracks.length) return tell("found artists, but no playable tracks for your market. try again.");
+    gemResults = tracks;
+    $("gemlist").replaceChildren(...tracks.map(({ artist, track }) => {
+      const li = document.createElement("li");
+      li.append(track.name, Object.assign(document.createElement("small"),
+        { textContent: `${artist.name} · ${artist.followers.total.toLocaleString()} followers` }));
+      return li;
+    }));
+    $("makegems").hidden = false;
+    tell(`found ${tracks.length}. make a playlist below, or search again for a different batch.`);
+  } catch (e) { tell(e.message); }
+  $("findgems").disabled = false;
+};
+
+$("gemstatus").insertAdjacentHTML("afterend", '<button id="makegems" hidden style="margin-top:10px">make a playlist of these</button>');
+$("makegems").onclick = async () => {
+  const tell = t => $("gemstatus").textContent = t;
+  if (!gemResults) return;
+  $("makegems").disabled = true;
+  try {
+    tell("making the playlist...");
+    const made = await api("POST", "/me/playlists", { name: "hidden gems", public: false,
+      description: "unheard-of artists from genres you're currently into" });
+    await api("POST", `/playlists/${made.id}/items`, { uris: gemResults.map(({ track }) => track.uri) });
+    tell(`done. "hidden gems" has ${gemResults.length} songs in it.`);
+  } catch (e) { tell(e.message); }
+  $("makegems").disabled = false;
+};
+
 let nukeTarget = null;
 $("findnuke").onclick = async () => {
   const tell = t => $("nukestatus").textContent = t;
@@ -425,7 +501,7 @@ $("move").onclick = async () => {
     const me = (await api("GET", "/me")).id;
     const mine = (await all("/me/playlists?limit=50")).filter(p => p && p.owner.id === me);
     $("playlist").replaceChildren(new Option("Liked Songs", "liked"), ...mine.map(p => new Option(p.name, p.id)));
-    $("s-login").hidden = true; $("s-app").hidden = false; $("s-mix").hidden = false; $("s-nuke").hidden = false; $("undo").hidden = !last;
+    $("s-login").hidden = true; $("s-app").hidden = false; $("s-mix").hidden = false; $("s-hidden-gems").hidden = false; $("s-nuke").hidden = false; $("undo").hidden = !last;
   } catch (e) { say(e.message); }
 })();
 </script>
