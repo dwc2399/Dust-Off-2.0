@@ -151,7 +151,7 @@ const CID = "5a9014ea6ca046b194ab81cceb76bea9"; // public ID, not the secret
 const SCOPES = "playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-library-modify user-top-read user-library-read user-library-modify";
 const CUTOFF = Date.now() - (5 * 365 + 1) * 864e5;
 const say = t => $("status").textContent = t;
-let token, history, found;
+let token, history, found, myCountry = "US";
 
 
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
@@ -362,13 +362,13 @@ $("findgems").onclick = async () => {
     const mine = await api("GET", `/me/top/artists?limit=50&time_range=${range}`);
     if (!mine.items.length) return tell("not enough recent listening to work from. try a longer stretch.");
     const known = new Set(mine.items.map(a => a.id));
-    const genres = [...new Set(mine.items.flatMap(a => a.genres))];
+    const genres = [...new Set(mine.items.flatMap(a => a.genres || []))].filter(g => typeof g === "string" && g);
     if (!genres.length) return tell("spotify hasn't tagged genres for your top artists yet. try again later.");
     tell(`searching ${genres.length} genres for unheard-of artists...`);
     const pool = new Map();
     for (const g of genres) {
       for (const a of await searchArtists(`genre:"${escQuotes(g)}"`))
-        if (!known.has(a.id) && a.followers.total < cap) pool.set(a.id, a);
+        if (!known.has(a.id) && (a.followers?.total ?? Infinity) < cap) pool.set(a.id, a);
     }
     if (!pool.size) return tell("nothing that obscure turned up in your genres. try a higher follower cap.");
     const picks = [...pool.values()].sort(() => Math.random() - 0.5).slice(0, size)
@@ -376,7 +376,7 @@ $("findgems").onclick = async () => {
     tell("grabbing a track from each...");
     const tracks = [];
     for (const a of picks) {
-      const top = await api("GET", `/artists/${a.id}/top-tracks?market=from_token`);
+      const top = await api("GET", `/artists/${a.id}/top-tracks?market=${myCountry}`);
       if (top.tracks[0]) tracks.push({ artist: a, track: top.tracks[0] });
     }
     if (!tracks.length) return tell("found artists, but no playable tracks for your market. try again.");
@@ -384,7 +384,7 @@ $("findgems").onclick = async () => {
     $("gemlist").replaceChildren(...tracks.map(({ artist, track }) => {
       const li = document.createElement("li");
       li.append(track.name, Object.assign(document.createElement("small"),
-        { textContent: `${artist.name} · ${artist.followers.total.toLocaleString()} followers` }));
+        { textContent: `${artist.name} · ${(artist.followers?.total ?? 0).toLocaleString()} followers` }));
       return li;
     }));
     $("makegems").hidden = false;
@@ -498,7 +498,9 @@ $("move").onclick = async () => {
       client_id: auth.cid, code_verifier: auth.verifier }) });
     if (!res.ok) throw new Error("login failed: " + await res.text());
     token = (await res.json()).access_token;
-    const me = (await api("GET", "/me")).id;
+    const profile = await api("GET", "/me");
+    const me = profile.id;
+    myCountry = profile.country || "US";
     const mine = (await all("/me/playlists?limit=50")).filter(p => p && p.owner.id === me);
     $("playlist").replaceChildren(new Option("Liked Songs", "liked"), ...mine.map(p => new Option(p.name, p.id)));
     $("s-login").hidden = true; $("s-app").hidden = false; $("s-mix").hidden = false; $("s-hidden-gems").hidden = false; $("s-nuke").hidden = false; $("undo").hidden = !last;
